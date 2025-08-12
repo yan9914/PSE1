@@ -14,13 +14,10 @@ data <- data %>%
   select(-c("crqdysmnP", "crqfatmnP", "crqemomnP", "crqmasmnP"))
 
 df_clean <- data %>%
-  # 只保留 visit 在 0–3 的列
   filter(visit %in% 0:3) %>%
-  # 以 id 分組，保留出現四個不同 visit 的組
   group_by(id) %>%
   filter(n_distinct(visit) == 4) %>%
   ungroup() %>%
-  #（可選）依 id, visit 排序
   arrange(id, visit)
 
 df0 <- df_clean %>%
@@ -56,7 +53,7 @@ df_final <- df_final %>%
 
 # library(summarytools)
 # dfSummary(df_final %>% select(c("countryB", "female", "ageT0", "bmi", "smopackyrs")) %>% mutate(countryB = ifelse(countryB == 1, "Netherlands", "Switzerland"),
-                                                                                                female = ifelse(female == 1, "yes", "no")) %>% data.frame()) %>% view
+#                                                                                                female = ifelse(female == 1, "yes", "no")) %>% data.frame()) %>% view
 
 gnieR <- function(a, dt) {
   md1 <- lm(crqsum3 ~ countryB + female + ageT0 + bmi + smopackyrs +
@@ -180,10 +177,10 @@ gnieR(1, df_final) + gndeR0(df_final)
 gnieL(1, c(1,1), df_final) + gndeL(c(1,1), df_final)
 
 
-## 找最佳l'
-# 1. 產生候選空間
-l_primes <- expand.grid(l1 = 0:1, l2 = 0:1)  # 四種 (l1', l2')
-m_primes <- 0:7                              # 八種 m'
+## Find the optimal l'
+# 1. Generate candidate space
+l_primes <- expand.grid(l1 = 0:1, l2 = 0:1)  # Four combinations of (l1', l2')
+m_primes <- 0:7                              # Eight values for m'
 
 md1 <- lm(crqsum3 ~ countryB + female + ageT0 + bmi + smopackyrs +
             spifev1per + hadstotalN1 + mrc04N1 + lqscore2 +
@@ -197,9 +194,9 @@ E_fun <- function(l,m) {
                                         lqscore2 = m)))
 }
 
-# 2. 計算給定 (lp, mp) 的 S(lp, mp)
+# 2. Calculate S(lp, mp) for given (lp, mp)
 criterion <- function(lp, mp, E_fun) {
-  # 對每個 l, m 計算內部那一小項，然後 sum
+  # For each l, m, compute the squared interaction term and then sum
   total <- 0
   for(i in seq_len(nrow(l_primes))) {
     l_vec <- as.numeric(l_primes[i, ])
@@ -215,7 +212,7 @@ criterion <- function(lp, mp, E_fun) {
   total
 }
 
-# 3. 搜索所有候選並記錄分數
+# 3. Search all candidates and record scores
 results <- expand.grid(lp_idx = 1:nrow(l_primes), mp = m_primes)
 results$score <- apply(results, 1, function(row) {
   lp <- l_primes[row["lp_idx"], ]
@@ -223,7 +220,7 @@ results$score <- apply(results, 1, function(row) {
   criterion(lp, mp, E_fun = E_fun)
 })
 
-# 4. 找出最小值所在
+# 4. Find the minimum
 best_row <- results[ which.min(results$score), ]
 best_lp <- l_primes[ best_row$lp_idx, ]
 best_mp <- best_row$mp
@@ -232,15 +229,13 @@ cat("最優解 l' = (", best_lp$l1, ",", best_lp$l2,
     "),  m' =", best_mp, "\n" )
 
 ## bootstrap
-# 載入或安裝必要套件
 if (!require(pbapply)) install.packages("pbapply")
 library(pbapply)
 
-# bootstrap 次數
 B <- 1000
 n <- nrow(df_final)
 
-# 事先在原始資料上算一次 point estimate
+# Precompute the point estimate on the original data
 theta0 <- c(
   te    = te(df_final),
   gnier  = gnieR(1, df_final),
@@ -253,10 +248,8 @@ theta0 <- c(
   ael    = te(df_final) - gnieL(1, c(0,0), df_final)
 )
 
-# 用 pbreplicate 搭配進度條進行 bootstrap
-set.seed(123)  # 為了可重現
+set.seed(123)
 boot_mat <- pbreplicate(B, {
-  # 隨機抽樣
   idx <- sample(n, n, replace = TRUE)
   d   <- df_final[idx, ]
   
@@ -266,7 +259,6 @@ boot_mat <- pbreplicate(B, {
   bb <- gnieL(1, c(0,0), d)
   cc <- gndeL(c(0,0), d)
   
-  # 回傳三個估計值
   c(
     te    = a,
     gnier  = b,
@@ -280,16 +272,14 @@ boot_mat <- pbreplicate(B, {
   )
 }, simplify = "matrix")
 
-# boot_mat 的每一列是重複抽樣得到的 B 個估計值向量
 
-# 計算標準誤
+# Calculate standard errors
 se <- apply(boot_mat, 1, sd)
 
-# 計算95%信賴區間 (百分位法)
+# Calculate 95% confidence intervals
 ci <- t(apply(boot_mat, 1, quantile, probs = c(0.025, 0.975)))
 colnames(ci) <- c("ci_lower", "ci_upper")
 
-# 組成結果表
 results <- data.frame(
   estimate   = theta0,
   std.error  = se,
